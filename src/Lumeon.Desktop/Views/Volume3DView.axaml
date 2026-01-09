@@ -1,0 +1,195 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:Lumeon.Desktop.ViewModels"
+             xmlns:core="using:Lumeon.Core.Services"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
+             x:Class="Lumeon.Desktop.Views.Volume3DView"
+             x:DataType="vm:Volume3DViewModel">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        
+        <!-- Controls Toolbar -->
+        <Border Grid.Row="0" Background="#3C3C3C" Padding="10">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="Rendering Mode:" 
+                               Foreground="White" 
+                               VerticalAlignment="Center"
+                               Margin="0,0,5,0"/>
+                    <ComboBox SelectedItem="{Binding RenderingMode}"
+                              Width="200"
+                              Background="#505050"
+                              Foreground="White">
+                        <ComboBox.Items>
+                            <x:Static Member="core:VolumeRenderingMode.MaximumIntensityProjection"/>
+                            <x:Static Member="core:VolumeRenderingMode.AverageIntensityProjection"/>
+                            <x:Static Member="core:VolumeRenderingMode.MinimumIntensityProjection"/>
+                            <x:Static Member="core:VolumeRenderingMode.RayCasting"/>
+                        </ComboBox.Items>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5">
+                    <Button Content="Reset View"
+                            Command="{Binding ResetViewCommand}"
+                            Padding="10,5"
+                            Background="#505050"
+                            Foreground="White"/>
+                    <Button Content="⟲"
+                            Command="{Binding RotateLeftCommand}"
+                            Padding="8,5"
+                            Background="#505050"
+                            Foreground="White"
+                            ToolTip.Tip="Rotate Left"/>
+                    <Button Content="⟳"
+                            Command="{Binding RotateRightCommand}"
+                            Padding="8,5"
+                            Background="#505050"
+                            Foreground="White"
+                            ToolTip.Tip="Rotate Right"/>
+                    <Button Content="↑"
+                            Command="{Binding RotateUpCommand}"
+                            Padding="8,5"
+                            Background="#505050"
+                            Foreground="White"
+                            ToolTip.Tip="Rotate Up"/>
+                    <Button Content="↓"
+                            Command="{Binding RotateDownCommand}"
+                            Padding="8,5"
+                            Background="#505050"
+                            Foreground="White"
+                            ToolTip.Tip="Rotate Down"/>
+                    <Button Content="+"
+                            Command="{Binding ZoomInCommand}"
+                            Padding="8,5"
+                            Background="#505050"
+                            Foreground="White"
+                            ToolTip.Tip="Zoom In"/>
+                    <Button Content="−"
+                            Command="{Binding ZoomOutCommand}"
+                            Padding="8,5"
+                            Background="#505050"
+                            Foreground="White"
+                            ToolTip.Tip="Zoom Out"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 3D Rendering Display -->
+        <Border Grid.Row="1" Background="#1E1E1E">
+            <Viewbox Stretch="Uniform">
+                <Grid>
+                    <!-- Placeholder when no volume loaded -->
+                    <TextBlock Text="Load DICOM files to view 3D reconstruction"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="24"
+                               Foreground="#666666"
+                               IsVisible="{Binding RenderedImage, Converter={x:Static ObjectConverters.IsNull}}"/>
+
+                    <!-- Rendered 3D Image -->
+                    <Image Source="{Binding RenderedImage}"
+                           Stretch="None"
+                           IsVisible="{Binding RenderedImage, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+
+                    <!-- Rendering indicator -->
+                    <Border Background="#CC000000"
+                            CornerRadius="4"
+                            Padding="15"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding IsRendering}">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Rendering 3D view..."
+                                       Foreground="White"
+                                       FontSize="14"
+                                       HorizontalAlignment="Center"/>
+                            <ProgressBar IsIndeterminate="True"
+                                         Width="200"
+                                         Height="8"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Info Overlay -->
+                    <StackPanel VerticalAlignment="Top"
+                                HorizontalAlignment="Left"
+                                Margin="10"
+                                IsVisible="{Binding RenderedImage, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <Border Background="#CC000000"
+                                CornerRadius="4"
+                                Padding="8">
+                            <StackPanel Spacing="4">
+                                <TextBlock Foreground="White" FontSize="11">
+                                    <Run Text="Rotation X: "/>
+                                    <Run Text="{Binding RotationX, StringFormat='{}{0:F1}°'}" FontWeight="Bold"/>
+                                </TextBlock>
+                                <TextBlock Foreground="White" FontSize="11">
+                                    <Run Text="Rotation Y: "/>
+                                    <Run Text="{Binding RotationY, StringFormat='{}{0:F1}°'}" FontWeight="Bold"/>
+                                </TextBlock>
+                                <TextBlock Foreground="White" FontSize="11">
+                                    <Run Text="Zoom: "/>
+                                    <Run Text="{Binding Zoom, StringFormat='{}{0:F2}x'}" FontWeight="Bold"/>
+                                </TextBlock>
+                                <TextBlock Foreground="White" FontSize="11">
+                                    <Run Text="Mode: "/>
+                                    <Run Text="{Binding RenderingMode}" FontWeight="Bold"/>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Viewbox>
+        </Border>
+
+        <!-- Rotation and Zoom Controls -->
+        <Border Grid.Row="2" Background="#2B2B2B" Padding="10">
+            <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*">
+                <TextBlock Grid.Column="0"
+                           Text="Rotation X:"
+                           Foreground="White"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0"/>
+                <Slider Grid.Column="1"
+                        Minimum="-180"
+                        Maximum="180"
+                        Value="{Binding RotationX}"
+                        TickFrequency="15"
+                        IsSnapToTickEnabled="False"
+                        VerticalAlignment="Center"
+                        Margin="0,0,10,0"/>
+                
+                <TextBlock Grid.Column="2"
+                           Text="Rotation Y:"
+                           Foreground="White"
+                           VerticalAlignment="Center"
+                           Margin="10,0,10,0"/>
+                <Slider Grid.Column="3"
+                        Minimum="-180"
+                        Maximum="180"
+                        Value="{Binding RotationY}"
+                        TickFrequency="15"
+                        IsSnapToTickEnabled="False"
+                        VerticalAlignment="Center"
+                        Margin="0,0,10,0"/>
+                
+                <TextBlock Grid.Column="4"
+                           Text="Zoom:"
+                           Foreground="White"
+                           VerticalAlignment="Center"
+                           Margin="10,0,10,0"/>
+                <Slider Grid.Column="5"
+                        Minimum="0.5"
+                        Maximum="5.0"
+                        Value="{Binding Zoom}"
+                        TickFrequency="0.5"
+                        IsSnapToTickEnabled="False"
+                        VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+    </Grid>
+
+</UserControl>

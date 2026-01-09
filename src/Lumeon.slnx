@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Lumeon.Api.Client\Lumeon.Api.Client.csproj" />
+  <Project Path="Lumeon.Core\Lumeon.Core.csproj" />
+  <Project Path="Lumeon.Desktop\Lumeon.Desktop.csproj" />
+</Solution>

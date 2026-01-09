@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pydantic-settings
+torch
+transformers
+pydicom
+SimpleITK
+nibabel
+numpy
+scipy
+huggingface-hub
+python-dotenv
