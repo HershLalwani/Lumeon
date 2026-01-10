@@ -55,7 +55,8 @@ public partial class App : Application
     {
         // Core services
         services.AddSingleton<IDicomService, DicomService>();
-        services.AddSingleton<IVolumeRenderer, VolumeRenderer>();
+        // Use VTK-based renderer for GPU-accelerated 3D volume rendering
+        services.AddSingleton<IVolumeRenderer, VtkVolumeRenderer>();
 
         // Dialog service
         services.AddSingleton<Lumeon.Desktop.Services.IDialogService, Lumeon.Desktop.Services.DialogService>();
