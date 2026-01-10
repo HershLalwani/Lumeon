@@ -6,9 +6,13 @@ using Lumeon.Core.Models;
 namespace Lumeon.Core.Services;
 
 /// <summary>
-/// High-performance volume renderer using optimized parallel algorithms
-/// This implementation uses CPU-based marching cubes for isosurface extraction
-/// and optimized parallel projection algorithms for MIP/MinIP/Average projections.
+/// High-performance volume renderer using optimized parallel algorithms with
+/// VTK-style transfer function support for CT volume visualization.
+/// 
+/// Features:
+/// - ColorTransferFunction: Maps CT Hounsfield units to RGB colors (like vtkColorTransferFunction)
+/// - OpacityTransferFunction: Maps CT values to opacity (like vtkPiecewiseFunction)
+/// - MIP, MinIP, Average, and full ray-casting rendering modes
 /// 
 /// For full GPU acceleration, this can be replaced with HelixToolkit's Viewport3DX
 /// in the Desktop application layer.
@@ -17,6 +21,21 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
 {
     private bool _disposed;
     private VolumeData? _cachedVolume;
+
+    /// <summary>
+    /// Color transfer function for mapping CT Hounsfield units to RGB colors.
+    /// Similar to VTK's vtkColorTransferFunction.
+    /// Example usage:
+    ///   ColorTransferFunction.AddRGBPoint(400, 1.0, 0.5, 0.5);  // Soft tissue is pinkish
+    ///   ColorTransferFunction.AddRGBPoint(1000, 1.0, 1.0, 1.0); // Bone is white
+    /// </summary>
+    public ColorTransferFunction? ColorTransferFunction { get; set; }
+
+    /// <summary>
+    /// Opacity transfer function for mapping CT Hounsfield units to opacity.
+    /// Similar to VTK's vtkPiecewiseFunction for scalar opacity.
+    /// </summary>
+    public OpacityTransferFunction? OpacityTransferFunction { get; set; }
 
     public byte[] RenderVolume(
         VolumeData volume,
@@ -40,6 +59,81 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
         };
     }
 
+    /// <summary>
+    /// Render a 3D volume using the configured color and opacity transfer functions.
+    /// This provides VTK-style volume rendering with full control over appearance.
+    /// </summary>
+    public byte[] RenderVolumeWithTransferFunctions(
+        VolumeData volume,
+        int width,
+        int height,
+        double rotationX,
+        double rotationY,
+        double zoom)
+    {
+        _cachedVolume = volume;
+        
+        // Use default transfer functions if not set
+        var colorTF = ColorTransferFunction ?? ColorTransferFunction.CreateDefaultCT();
+        var opacityTF = OpacityTransferFunction ?? OpacityTransferFunction.CreateDefaultCT();
+        
+        return RenderWithTransferFunctions(volume, width, height, rotationX, rotationY, zoom, colorTF, opacityTF);
+    }
+
+    private byte[] RenderWithTransferFunctions(
+        VolumeData volume, int width, int height,
+        double rotationX, double rotationY, double zoom,
+        ColorTransferFunction colorTF, OpacityTransferFunction opacityTF)
+    {
+        var output = new byte[width * height * 4];
+        var transform = CreateTransformMatrix(volume, rotationX, rotationY, zoom);
+        var rayParams = CalculateRayParameters(volume, width, height, zoom);
+
+        Parallel.For(0, height, y =>
+        {
+            for (int x = 0; x < width; x++)
+            {
+                float accR = 0, accG = 0, accB = 0, accA = 0;
+
+                var (rayOrigin, rayDir) = GetRay(x, y, width, height, transform, rayParams);
+                float t = rayParams.TMin;
+
+                while (t < rayParams.TMax && accA < 0.98f)
+                {
+                    var pos = rayOrigin + rayDir * t;
+
+                    if (pos.X >= 1 && pos.X < volume.Width - 2 &&
+                        pos.Y >= 1 && pos.Y < volume.Height - 2 &&
+                        pos.Z >= 1 && pos.Z < volume.Depth - 2)
+                    {
+                        float intensity = SampleVolumeTrilinear(volume, pos);
+
+                        // Apply transfer functions (VTK-style)
+                        var color = colorTF.GetColor(intensity);
+                        float opacity = (float)opacityTF.GetOpacity(intensity);
+
+                        // Front-to-back alpha compositing
+                        float oneMinusAccA = 1.0f - accA;
+                        accR += (float)color.R * opacity * oneMinusAccA;
+                        accG += (float)color.G * opacity * oneMinusAccA;
+                        accB += (float)color.B * opacity * oneMinusAccA;
+                        accA += opacity * oneMinusAccA;
+                    }
+
+                    t += rayParams.StepSize;
+                }
+
+                int idx = (y * width + x) * 4;
+                output[idx] = (byte)(Math.Clamp(accB, 0, 1) * 255);     // B
+                output[idx + 1] = (byte)(Math.Clamp(accG, 0, 1) * 255); // G
+                output[idx + 2] = (byte)(Math.Clamp(accR, 0, 1) * 255); // R
+                output[idx + 3] = (byte)(Math.Clamp(accA, 0, 1) * 255); // A
+            }
+        });
+
+        return output;
+    }
+
     private byte[] RenderMIP(VolumeData volume, int width, int height, double rotationX, double rotationY, double zoom)
     {
         var output = new byte[width * height * 4];
@@ -50,6 +144,9 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
         float windowMin = volume.WindowCenter - volume.WindowWidth / 2.0f;
         float windowMax = volume.WindowCenter + volume.WindowWidth / 2.0f;
         float windowRange = windowMax - windowMin;
+
+        // Capture transfer function reference for use in parallel loop
+        var colorTF = ColorTransferFunction;
 
         Parallel.For(0, height, y =>
         {
@@ -82,14 +179,25 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
                     t += stepSize;
                 }
 
-                // Apply window/level and write output
-                float normalized = Math.Clamp((maxIntensity - windowMin) / windowRange, 0, 1);
-                byte gray = (byte)(normalized * 255);
-                
                 int idx = (y * width + x) * 4;
-                output[idx] = gray;     // B
-                output[idx + 1] = gray; // G
-                output[idx + 2] = gray; // R
+
+                // Apply color transfer function if available
+                if (colorTF != null)
+                {
+                    var (r, g, b) = colorTF.GetColorBytes(maxIntensity);
+                    output[idx] = b;     // B
+                    output[idx + 1] = g; // G
+                    output[idx + 2] = r; // R
+                }
+                else
+                {
+                    // Grayscale with window/level
+                    float normalized = Math.Clamp((maxIntensity - windowMin) / windowRange, 0, 1);
+                    byte gray = (byte)(normalized * 255);
+                    output[idx] = gray;     // B
+                    output[idx + 1] = gray; // G
+                    output[idx + 2] = gray; // R
+                }
                 output[idx + 3] = 255;  // A
             }
         });
@@ -200,6 +308,16 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
 
     private byte[] RenderRayCastingOptimized(VolumeData volume, int width, int height, double rotationX, double rotationY, double zoom)
     {
+        // If transfer functions are configured, use them
+        if (ColorTransferFunction != null || OpacityTransferFunction != null)
+        {
+            return RenderWithTransferFunctions(
+                volume, width, height, rotationX, rotationY, zoom,
+                ColorTransferFunction ?? ColorTransferFunction.CreateDefaultCT(),
+                OpacityTransferFunction ?? OpacityTransferFunction.CreateDefaultCT());
+        }
+
+        // Otherwise, use the built-in transfer function for backwards compatibility
         var output = new byte[width * height * 4];
         var transform = CreateTransformMatrix(volume, rotationX, rotationY, zoom);
         var rayParams = CalculateRayParameters(volume, width, height, zoom);
@@ -208,7 +326,7 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
         float windowMax = volume.WindowCenter + volume.WindowWidth / 2.0f;
         float windowRange = windowMax - windowMin;
 
-        // Transfer function thresholds
+        // Transfer function thresholds based on CT Hounsfield units
         float softTissue = windowMin + windowRange * 0.3f;
         float bone = windowMin + windowRange * 0.7f;
 
@@ -230,11 +348,10 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
                         pos.Z >= 1 && pos.Z < volume.Depth - 2)
                     {
                         float intensity = SampleVolumeTrilinear(volume, pos);
-                        float normalized = Math.Clamp((intensity - windowMin) / windowRange, 0, 1);
 
                         // Transfer function: map intensity to color and opacity
                         float r, g, b, opacity;
-                        ApplyTransferFunction(intensity, softTissue, bone, windowMax, out r, out g, out b, out opacity);
+                        ApplyBuiltInTransferFunction(intensity, softTissue, bone, windowMax, out r, out g, out b, out opacity);
 
                         // Front-to-back compositing
                         float oneMinusAccA = 1.0f - accA;
@@ -258,27 +375,32 @@ public class VtkVolumeRenderer : IVolumeRenderer, IDisposable
         return output;
     }
 
-    private static void ApplyTransferFunction(float intensity, float softTissue, float bone, float windowMax,
+    /// <summary>
+    /// Built-in transfer function for CT visualization when no custom transfer functions are set.
+    /// Maps CT Hounsfield units to colors similar to standard CT presets.
+    /// </summary>
+    private static void ApplyBuiltInTransferFunction(float intensity, float softTissue, float bone, float windowMax,
         out float r, out float g, out float b, out float opacity)
     {
         if (intensity < softTissue)
         {
-            // Air/background - transparent
+            // Air/background - transparent (HU < ~-200)
             r = g = b = 0;
             opacity = 0;
         }
         else if (intensity < bone)
         {
             // Soft tissue - tan/pink color with low opacity
+            // This range covers muscle, organs, fat (~-100 to ~400 HU)
             float t = (intensity - softTissue) / (bone - softTissue);
-            r = 0.8f + t * 0.1f;
+            r = 0.8f + t * 0.1f;  // Pinkish
             g = 0.6f + t * 0.2f;
             b = 0.5f + t * 0.3f;
             opacity = 0.05f + t * 0.15f;
         }
         else
         {
-            // Bone - white/cream with higher opacity
+            // Bone - white/cream with higher opacity (~400+ HU)
             float t = Math.Min((intensity - bone) / (windowMax - bone), 1.0f);
             r = 0.9f + t * 0.1f;
             g = 0.85f + t * 0.15f;
