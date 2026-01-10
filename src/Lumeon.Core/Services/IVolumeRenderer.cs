@@ -8,6 +8,18 @@ namespace Lumeon.Core.Services;
 public interface IVolumeRenderer
 {
     /// <summary>
+    /// Color transfer function for mapping CT Hounsfield units to RGB colors.
+    /// Set this before rendering to apply custom colorization.
+    /// </summary>
+    ColorTransferFunction? ColorTransferFunction { get; set; }
+
+    /// <summary>
+    /// Opacity transfer function for mapping CT Hounsfield units to opacity.
+    /// Set this before rendering to control tissue transparency.
+    /// </summary>
+    OpacityTransferFunction? OpacityTransferFunction { get; set; }
+
+    /// <summary>
     /// Render a 3D volume projection
     /// </summary>
     /// <param name="volume">Volume data to render</param>
@@ -26,6 +38,24 @@ public interface IVolumeRenderer
         double rotationY,
         double zoom,
         VolumeRenderingMode renderingMode);
+
+    /// <summary>
+    /// Render a 3D volume with full transfer function control
+    /// </summary>
+    /// <param name="volume">Volume data to render</param>
+    /// <param name="width">Output image width</param>
+    /// <param name="height">Output image height</param>
+    /// <param name="rotationX">Rotation around X axis in degrees</param>
+    /// <param name="rotationY">Rotation around Y axis in degrees</param>
+    /// <param name="zoom">Zoom factor</param>
+    /// <returns>Rendered image as byte array (BGRA format)</returns>
+    byte[] RenderVolumeWithTransferFunctions(
+        VolumeData volume,
+        int width,
+        int height,
+        double rotationX,
+        double rotationY,
+        double zoom);
 }
 
 /// <summary>

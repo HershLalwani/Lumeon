@@ -10,6 +10,39 @@ namespace Lumeon.Core.Services;
 /// </summary>
 public class VolumeRenderer : IVolumeRenderer
 {
+    /// <summary>
+    /// Color transfer function for mapping CT Hounsfield units to RGB colors.
+    /// </summary>
+    public ColorTransferFunction? ColorTransferFunction { get; set; }
+
+    /// <summary>
+    /// Opacity transfer function for mapping CT Hounsfield units to opacity.
+    /// </summary>
+    public OpacityTransferFunction? OpacityTransferFunction { get; set; }
+
+    public byte[] RenderVolumeWithTransferFunctions(
+        VolumeData volume,
+        int width,
+        int height,
+        double rotationX,
+        double rotationY,
+        double zoom)
+    {
+        // For the basic renderer, just use RayCasting mode which respects transfer functions
+        var savedColorTF = ColorTransferFunction;
+        var savedOpacityTF = OpacityTransferFunction;
+        
+        ColorTransferFunction ??= ColorTransferFunction.CreateDefaultCT();
+        OpacityTransferFunction ??= OpacityTransferFunction.CreateDefaultCT();
+        
+        var result = RenderVolume(volume, width, height, rotationX, rotationY, zoom, VolumeRenderingMode.RayCasting);
+        
+        ColorTransferFunction = savedColorTF;
+        OpacityTransferFunction = savedOpacityTF;
+        
+        return result;
+    }
+
     public byte[] RenderVolume(
         VolumeData volume,
         int width,
@@ -246,9 +279,13 @@ public class VolumeRenderer : IVolumeRenderer
 
     private Color RenderRayCasting(VolumeData volume, Vector3 origin, Vector3 dir, float tMin, float tMax, float stepSize, int numSteps)
     {
+        float accR = 0, accG = 0, accB = 0;
         float accumulatedAlpha = 0;
-        float accumulatedColor = 0;
         float t = tMin;
+
+        // Use transfer functions if available
+        var colorTF = ColorTransferFunction;
+        var opacityTF = OpacityTransferFunction;
 
         for (int i = 0; i < numSteps && t < tMax && accumulatedAlpha < 0.99f; i++)
         {
@@ -262,21 +299,42 @@ public class VolumeRenderer : IVolumeRenderer
                 z >= 0 && z < volume.Depth)
             {
                 var intensity = volume.GetVoxel(x, y, z);
-                var normalized = NormalizeIntensity(intensity, volume);
                 
-                // Transfer function: map intensity to opacity and color
-                var opacity = Math.Clamp(normalized * 0.1f, 0, 1); // Adjust opacity multiplier as needed
+                float r, g, b, opacity;
                 
-                accumulatedColor += normalized * opacity * (1 - accumulatedAlpha);
-                accumulatedAlpha += opacity * (1 - accumulatedAlpha);
+                if (colorTF != null && opacityTF != null)
+                {
+                    // Use configured transfer functions
+                    var color = colorTF.GetColor(intensity);
+                    r = (float)color.R;
+                    g = (float)color.G;
+                    b = (float)color.B;
+                    opacity = (float)opacityTF.GetOpacity(intensity);
+                }
+                else
+                {
+                    // Fallback to simple grayscale
+                    var normalized = NormalizeIntensity(intensity, volume);
+                    r = g = b = normalized;
+                    opacity = Math.Clamp(normalized * 0.1f, 0, 1);
+                }
+                
+                // Front-to-back compositing
+                float oneMinusAlpha = 1 - accumulatedAlpha;
+                accR += r * opacity * oneMinusAlpha;
+                accG += g * opacity * oneMinusAlpha;
+                accB += b * opacity * oneMinusAlpha;
+                accumulatedAlpha += opacity * oneMinusAlpha;
             }
 
             t += stepSize;
         }
 
-        var gray = (byte)(Math.Clamp(accumulatedColor, 0, 1) * 255);
+        var finalR = (byte)(Math.Clamp(accR, 0, 1) * 255);
+        var finalG = (byte)(Math.Clamp(accG, 0, 1) * 255);
+        var finalB = (byte)(Math.Clamp(accB, 0, 1) * 255);
         var alpha = (byte)(Math.Clamp(accumulatedAlpha, 0, 1) * 255);
-        return new Color(gray, gray, gray, alpha);
+        return new Color(finalR, finalG, finalB, alpha);
     }
 
     private float NormalizeIntensity(float intensity, VolumeData volume)

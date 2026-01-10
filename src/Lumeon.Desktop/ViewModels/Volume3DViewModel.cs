@@ -13,8 +13,8 @@ using Avalonia.Threading;
 namespace Lumeon.Desktop.ViewModels;
 
 /// <summary>
-/// ViewModel for real-time 3D volume rendering
-/// Generates a mesh once from volume data, then rotates it in real-time
+/// ViewModel for real-time 3D volume rendering with CT-specific color transfer functions.
+/// Supports both mesh-based isosurface rendering and volume ray casting.
 /// </summary>
 public partial class Volume3DViewModel : ViewModelBase, IDisposable
 {
@@ -27,6 +27,10 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
     private double _lastMouseX;
     private double _lastMouseY;
     private bool _isMouseDragging;
+
+    // Transfer functions for CT visualization
+    private ColorTransferFunction _colorTransferFunction;
+    private OpacityTransferFunction _opacityTransferFunction;
 
     [ObservableProperty]
     private VolumeData? _volume;
@@ -68,22 +72,129 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private double _rotationSensitivity = 0.5;
 
+    /// <summary>
+    /// Rendering mode: Mesh (isosurface) or VolumeRayCasting (transfer function based)
+    /// </summary>
+    [ObservableProperty]
+    private RenderMode3D _renderMode = RenderMode3D.Mesh;
+
+    /// <summary>
+    /// CT visualization preset for color transfer function
+    /// </summary>
+    [ObservableProperty]
+    private CTPreset _ctPreset = CTPreset.Default;
+
+    /// <summary>
+    /// Color transfer function for mapping CT Hounsfield units to colors
+    /// </summary>
+    public ColorTransferFunction ColorTransferFunction => _colorTransferFunction;
+
+    /// <summary>
+    /// Opacity transfer function for mapping CT values to transparency
+    /// </summary>
+    public OpacityTransferFunction OpacityTransferFunction => _opacityTransferFunction;
+
     public Volume3DViewModel(IVolumeRenderer volumeRenderer)
     {
         _volumeRenderer = volumeRenderer;
+        
+        // Initialize with default CT transfer functions
+        _colorTransferFunction = ColorTransferFunction.CreateDefaultCT();
+        _opacityTransferFunction = OpacityTransferFunction.CreateDefaultCT();
+        
+        // Apply to renderer
+        _volumeRenderer.ColorTransferFunction = _colorTransferFunction;
+        _volumeRenderer.OpacityTransferFunction = _opacityTransferFunction;
+    }
+
+    partial void OnRenderModeChanged(RenderMode3D value)
+    {
+        if (Volume != null)
+        {
+            if (value == RenderMode3D.Mesh && _mesh == null)
+            {
+                _ = GenerateMeshAsync();
+            }
+            else
+            {
+                Render();
+            }
+        }
+    }
+
+    partial void OnCtPresetChanged(CTPreset value)
+    {
+        // Update transfer functions based on preset
+        switch (value)
+        {
+            case CTPreset.Default:
+                _colorTransferFunction = ColorTransferFunction.CreateDefaultCT();
+                _opacityTransferFunction = OpacityTransferFunction.CreateDefaultCT();
+                break;
+            case CTPreset.Bone:
+                _colorTransferFunction = ColorTransferFunction.CreateBoneCT();
+                _opacityTransferFunction = OpacityTransferFunction.CreateBoneCT();
+                break;
+            case CTPreset.SoftTissue:
+                _colorTransferFunction = ColorTransferFunction.CreateSoftTissueCT();
+                _opacityTransferFunction = OpacityTransferFunction.CreateSoftTissueCT();
+                break;
+            case CTPreset.Lung:
+                _colorTransferFunction = ColorTransferFunction.CreateLungCT();
+                _opacityTransferFunction = OpacityTransferFunction.CreateDefaultCT();
+                break;
+            case CTPreset.Custom:
+                // Keep current custom settings
+                break;
+        }
+
+        // Update renderer
+        _volumeRenderer.ColorTransferFunction = _colorTransferFunction;
+        _volumeRenderer.OpacityTransferFunction = _opacityTransferFunction;
+
+        // Re-render
+        Render();
+    }
+
+    /// <summary>
+    /// Add a custom color point to the transfer function.
+    /// Example: AddColorPoint(400, 1.0, 0.5, 0.5) for pinkish soft tissue
+    /// </summary>
+    public void AddColorPoint(double huValue, double r, double g, double b)
+    {
+        _colorTransferFunction.AddRGBPoint(huValue, r, g, b);
+        CtPreset = CTPreset.Custom;
+        Render();
+    }
+
+    /// <summary>
+    /// Add a custom opacity point to the transfer function
+    /// </summary>
+    public void AddOpacityPoint(double huValue, double opacity)
+    {
+        _opacityTransferFunction.AddPoint(huValue, opacity);
+        CtPreset = CTPreset.Custom;
+        Render();
     }
 
     partial void OnVolumeChanged(VolumeData? value)
     {
         if (value != null)
         {
-            _ = GenerateMeshAsync();
+            if (RenderMode == RenderMode3D.Mesh)
+            {
+                _ = GenerateMeshAsync();
+            }
+            else
+            {
+                Render();
+            }
         }
     }
 
     partial void OnIsoValueChanged(float value)
     {
-        if (Volume != null)
+        if (Volume != null && RenderMode == RenderMode3D.Mesh)
         {
             _ = GenerateMeshAsync();
         }
@@ -91,17 +202,109 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
 
     partial void OnRotationXChanged(double value)
     {
-        RenderMesh();
+        Render();
     }
 
     partial void OnRotationYChanged(double value)
     {
-        RenderMesh();
+        Render();
     }
 
     partial void OnZoomChanged(double value)
     {
-        RenderMesh();
+        Render();
+    }
+
+    /// <summary>
+    /// Main render method - delegates to the appropriate rendering mode
+    /// </summary>
+    private void Render()
+    {
+        if (Volume == null || _disposed)
+            return;
+
+        switch (RenderMode)
+        {
+            case RenderMode3D.Mesh:
+                RenderMesh();
+                break;
+            case RenderMode3D.VolumeRayCasting:
+                RenderVolumeRayCasting();
+                break;
+            case RenderMode3D.MIP:
+                RenderVolumeMIP();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Render using volume ray casting with transfer functions
+    /// </summary>
+    private void RenderVolumeRayCasting()
+    {
+        if (Volume == null || _disposed)
+            return;
+
+        Task.Run(() =>
+        {
+            var imageData = _volumeRenderer.RenderVolumeWithTransferFunctions(
+                Volume,
+                RenderWidth,
+                RenderHeight,
+                RotationX,
+                RotationY,
+                Zoom);
+
+            UpdateBitmap(imageData);
+        });
+    }
+
+    /// <summary>
+    /// Render using MIP with color transfer function
+    /// </summary>
+    private void RenderVolumeMIP()
+    {
+        if (Volume == null || _disposed)
+            return;
+
+        Task.Run(() =>
+        {
+            var imageData = _volumeRenderer.RenderVolume(
+                Volume,
+                RenderWidth,
+                RenderHeight,
+                RotationX,
+                RotationY,
+                Zoom,
+                VolumeRenderingMode.MaximumIntensityProjection);
+
+            UpdateBitmap(imageData);
+        });
+    }
+
+    private void UpdateBitmap(byte[] imageData)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+
+            var bitmap = new WriteableBitmap(
+                new Avalonia.PixelSize(RenderWidth, RenderHeight),
+                new Avalonia.Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Premul);
+
+            using (var buffer = bitmap.Lock())
+            {
+                unsafe
+                {
+                    var ptr = (byte*)buffer.Address;
+                    Marshal.Copy(imageData, 0, new IntPtr(ptr), imageData.Length);
+                }
+            }
+
+            RenderedImage = bitmap;
+        });
     }
 
     #region Mouse Interaction
@@ -349,7 +552,7 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
             float light1 = Math.Max(0, Vector3.Dot(n1, lightDir));
             float light2 = Math.Max(0, Vector3.Dot(n2, lightDir));
 
-            // Rasterize triangle
+            // Rasterize triangle with color transfer function
             RasterizeTriangle(colorBuffer, depthBuffer, width, height,
                 v0, v1, v2, light0, light1, light2);
         }
@@ -357,7 +560,7 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
         return colorBuffer;
     }
 
-    private static Vector3 TransformVertex(Vector3 vertex, Matrix4x4 mvp, int width, int height)
+    private Vector3 TransformVertex(Vector3 vertex, Matrix4x4 mvp, int width, int height)
     {
         var v4 = Vector4.Transform(new Vector4(vertex, 1.0f), mvp);
 
@@ -375,7 +578,7 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
         return new Vector3(screenX, screenY, z);
     }
 
-    private static void RasterizeTriangle(
+    private void RasterizeTriangle(
         byte[] colorBuffer, float[] depthBuffer, int width, int height,
         Vector3 v0, Vector3 v1, Vector3 v2,
         float light0, float light1, float light2)
@@ -391,6 +594,15 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
         if (Math.Abs(area) < 0.0001f) return;
 
         float invArea = 1.0f / area;
+
+        // Get base color from transfer function based on iso value
+        // The iso value represents the normalized intensity threshold (0-1)
+        // Convert to approximate Hounsfield units for color lookup
+        float huValue = Volume != null 
+            ? Volume.WindowCenter - Volume.WindowWidth / 2 + IsoValue * Volume.WindowWidth
+            : IsoValue * 1000; // Fallback approximation
+
+        var (baseR, baseG, baseB) = _colorTransferFunction.GetColorBytes(huValue);
 
         for (int y = minY; y <= maxY; y++)
         {
@@ -417,10 +629,10 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
                         float ambient = 0.3f;
                         float intensity = ambient + (1 - ambient) * light;
 
-                        // Bone/tissue color
-                        byte r = (byte)(Math.Clamp(intensity * 240, 0, 255));
-                        byte g = (byte)(Math.Clamp(intensity * 220, 0, 255));
-                        byte b = (byte)(Math.Clamp(intensity * 200, 0, 255));
+                        // Apply lighting to transfer function color
+                        byte r = (byte)Math.Clamp(baseR * intensity, 0, 255);
+                        byte g = (byte)Math.Clamp(baseG * intensity, 0, 255);
+                        byte b = (byte)Math.Clamp(baseB * intensity, 0, 255);
 
                         int pixelIdx = idx * 4;
                         colorBuffer[pixelIdx] = b;     // B
@@ -456,4 +668,56 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
     }
 
     #endregion
+}
+
+/// <summary>
+/// 3D rendering mode options
+/// </summary>
+public enum RenderMode3D
+{
+    /// <summary>
+    /// Mesh-based isosurface rendering (Marching Cubes)
+    /// </summary>
+    Mesh,
+
+    /// <summary>
+    /// Volume ray casting with transfer functions
+    /// </summary>
+    VolumeRayCasting,
+
+    /// <summary>
+    /// Maximum Intensity Projection with color transfer function
+    /// </summary>
+    MIP
+}
+
+/// <summary>
+/// CT visualization presets for color/opacity transfer functions
+/// </summary>
+public enum CTPreset
+{
+    /// <summary>
+    /// Default CT visualization with all tissue types
+    /// </summary>
+    Default,
+
+    /// <summary>
+    /// Bone-focused visualization (high HU values emphasized)
+    /// </summary>
+    Bone,
+
+    /// <summary>
+    /// Soft tissue visualization (muscle, organs)
+    /// </summary>
+    SoftTissue,
+
+    /// <summary>
+    /// Lung visualization (air/tissue boundaries)
+    /// </summary>
+    Lung,
+
+    /// <summary>
+    /// Custom user-defined transfer function
+    /// </summary>
+    Custom
 }
