@@ -1,7 +1,5 @@
 using System;
 using System.Collections.ObjectModel;
-using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,6 +8,7 @@ using Lumeon.Api.Client.Services;
 using Lumeon.Core.Models;
 using Lumeon.Core.Services;
 using Lumeon.Desktop.Services;
+using SkiaSharp;
 
 namespace Lumeon.Desktop.ViewModels;
 
@@ -59,7 +58,7 @@ public partial class DicomViewerViewModel : ViewModelBase
     private int _maxSliceIndex;
 
     [ObservableProperty]
-    private Avalonia.Media.Imaging.WriteableBitmap? _currentSliceImage;
+    private SKBitmap? _currentSliceImage;
 
     public ObservableCollection<RadiologicFindingDto> SignificantFindings { get; } = new();
 
@@ -212,6 +211,7 @@ public partial class DicomViewerViewModel : ViewModelBase
         {
             MaxSliceIndex = 0;
             CurrentSliceIndex = 0;
+            CurrentSliceImage?.Dispose();
             CurrentSliceImage = null;
             
             // Clear 3D viewer
@@ -251,42 +251,38 @@ public partial class DicomViewerViewModel : ViewModelBase
             var height = CurrentVolume.Height;
             var slice = CurrentSliceIndex;
 
-            // Create bitmap
-            var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(
-                new Avalonia.PixelSize(width, height),
-                new Avalonia.Vector(96, 96),
-                Avalonia.Platform.PixelFormat.Bgra8888,
-                Avalonia.Platform.AlphaFormat.Premul);
+            // Create SkiaSharp bitmap
+            var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
 
-            using (var buffer = bitmap.Lock())
+            unsafe
             {
-                unsafe
+                var ptr = (uint*)bitmap.GetPixels();
+
+                for (int y = 0; y < height; y++)
                 {
-                    var ptr = (uint*)buffer.Address;
-
-                    for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
                     {
-                        for (int x = 0; x < width; x++)
-                        {
-                            // Get Hounsfield unit value
-                            var hounsfield = CurrentVolume.GetVoxel(x, y, slice);
+                        // Get Hounsfield unit value
+                        var hounsfield = CurrentVolume.GetVoxel(x, y, slice);
 
-                            // Apply window/level for display
-                            var windowed = ApplyWindowLevel(hounsfield,
-                                CurrentVolume.WindowCenter,
-                                CurrentVolume.WindowWidth);
+                        // Apply window/level for display
+                        var windowed = ApplyWindowLevel(hounsfield,
+                            CurrentVolume.WindowCenter,
+                            CurrentVolume.WindowWidth);
 
-                            // Convert to grayscale (0-255)
-                            var gray = (byte)Math.Clamp(windowed * 255, 0, 255);
+                        // Convert to grayscale (0-255)
+                        var gray = (byte)Math.Clamp(windowed * 255, 0, 255);
 
-                            // BGRA format
-                            ptr[y * width + x] = 0xFF000000u | ((uint)gray << 16) | ((uint)gray << 8) | gray;
-                        }
+                        // BGRA format
+                        ptr[y * width + x] = 0xFF000000u | ((uint)gray << 16) | ((uint)gray << 8) | gray;
                     }
                 }
             }
 
+            // Dispose old bitmap and set new one
+            var oldBitmap = CurrentSliceImage;
             CurrentSliceImage = bitmap;
+            oldBitmap?.Dispose();
         }
         catch (Exception ex)
         {

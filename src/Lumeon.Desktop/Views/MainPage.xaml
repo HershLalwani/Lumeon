@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Lumeon.Desktop.ViewModels"
+             xmlns:views="clr-namespace:Lumeon.Desktop.Views"
+             x:Class="Lumeon.Desktop.Views.MainPage"
+             x:DataType="vm:MainViewModel"
+             BackgroundColor="{StaticResource BackgroundLight}">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- Application Header -->
+        <Border Grid.Row="0" 
+                BackgroundColor="{StaticResource Primary}" 
+                Padding="15,10">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+
+                <!-- App Title -->
+                <HorizontalStackLayout Grid.Column="0" Spacing="15">
+                    <Label Text="🏥"
+                           FontSize="24"
+                           VerticalOptions="Center"/>
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="Lumeon"
+                               FontSize="20"
+                               FontAttributes="Bold"
+                               TextColor="White"/>
+                        <Label Text="AI-Powered Medical Imaging Analysis with Pillar-0"
+                               FontSize="11"
+                               TextColor="{StaticResource PrimaryLight}"/>
+                    </VerticalStackLayout>
+                </HorizontalStackLayout>
+
+                <!-- Backend Status -->
+                <Border Grid.Column="2"
+                        BackgroundColor="{StaticResource PrimaryDark}"
+                        StrokeThickness="0"
+                        Padding="10,6">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding CheckBackendHealthCommand}"/>
+                    </Border.GestureRecognizers>
+                    <HorizontalStackLayout Spacing="8">
+                        <Ellipse WidthRequest="10"
+                                 HeightRequest="10"
+                                 Fill="{StaticResource Success}"
+                                 IsVisible="{Binding IsBackendConnected}"/>
+                        <Ellipse WidthRequest="10"
+                                 HeightRequest="10"
+                                 Fill="{StaticResource Error}"
+                                 IsVisible="{Binding IsBackendConnected, Converter={StaticResource InvertedBoolConverter}}"/>
+                        <Label Text="{Binding BackendStatus}"
+                               TextColor="White"
+                               FontSize="12"
+                               FontAttributes="Bold"
+                               VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                </Border>
+
+            </Grid>
+        </Border>
+
+        <!-- Main Content - DicomViewerView -->
+        <Border Grid.Row="1" x:Name="MainContentBorder">
+            <!-- DicomViewerView will be added programmatically -->
+        </Border>
+
+        <!-- Footer -->
+        <Border Grid.Row="2"
+                BackgroundColor="{StaticResource SurfaceLight}"
+                Stroke="{StaticResource BorderLight}"
+                StrokeThickness="1"
+                Padding="15,8">
+            <Grid ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0"
+                       FontSize="10"
+                       TextColor="{StaticResource TextMuted}"
+                       VerticalOptions="Center">
+                    <Label.FormattedText>
+                        <FormattedString>
+                            <Span Text="© 2026 Lumeon"/>
+                            <Span Text=" | "/>
+                            <Span Text="For research and educational purposes only"/>
+                        </FormattedString>
+                    </Label.FormattedText>
+                </Label>
+
+                <Label Grid.Column="1"
+                       FontSize="10"
+                       TextColor="{StaticResource TextMuted}"
+                       VerticalOptions="Center"
+                       Text="Powered by Pillar-0 from YalaLab"/>
+            </Grid>
+        </Border>
+
+    </Grid>
+
+</ContentPage>

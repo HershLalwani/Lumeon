@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Lumeon.Desktop.ViewModels"
+             xmlns:skia="clr-namespace:SkiaSharp.Views.Maui.Controls;assembly=SkiaSharp.Views.Maui.Controls"
+             x:Class="Lumeon.Desktop.Views.Volume3DView"
+             x:DataType="vm:Volume3DViewModel">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        
+        <!-- Controls Toolbar -->
+        <Border Grid.Row="0" BackgroundColor="#3C3C3C" Padding="10">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                <!-- ISO Value Control -->
+                <HorizontalStackLayout Grid.Column="0" Spacing="10" Margin="0,0,20,0">
+                    <Label Text="Surface Threshold:" 
+                           TextColor="White" 
+                           VerticalOptions="Center"/>
+                    <Slider Minimum="0.1"
+                            Maximum="0.9"
+                            Value="{Binding IsoValue}"
+                            WidthRequest="120"
+                            VerticalOptions="Center"/>
+                    <Label Text="{Binding IsoValue, StringFormat='{0:F2}'}"
+                           TextColor="#00FF00"
+                           FontFamily="Consolas"
+                           VerticalOptions="Center"
+                           WidthRequest="40"/>
+                </HorizontalStackLayout>
+
+                <!-- Regenerate Button -->
+                <Button Grid.Column="1"
+                        Text="Regenerate Mesh"
+                        Command="{Binding RegenerateMeshCommand}"
+                        IsEnabled="{Binding IsGeneratingMesh, Converter={StaticResource InvertedBoolConverter}}"
+                        Style="{StaticResource ToolbarButton}"
+                        Margin="0,0,20,0"/>
+
+                <!-- View Controls -->
+                <HorizontalStackLayout Grid.Column="3" Spacing="5">
+                    <Button Text="Reset View"
+                            Command="{Binding ResetViewCommand}"
+                            Style="{StaticResource ToolbarButton}"/>
+                    <Button Text="⟲"
+                            Command="{Binding RotateLeftCommand}"
+                            Style="{StaticResource ToolbarButton}"
+                            ToolTipProperties.Text="Rotate Left"/>
+                    <Button Text="⟳"
+                            Command="{Binding RotateRightCommand}"
+                            Style="{StaticResource ToolbarButton}"
+                            ToolTipProperties.Text="Rotate Right"/>
+                    <Button Text="↑"
+                            Command="{Binding RotateUpCommand}"
+                            Style="{StaticResource ToolbarButton}"
+                            ToolTipProperties.Text="Rotate Up"/>
+                    <Button Text="↓"
+                            Command="{Binding RotateDownCommand}"
+                            Style="{StaticResource ToolbarButton}"
+                            ToolTipProperties.Text="Rotate Down"/>
+                    <Button Text="+"
+                            Command="{Binding ZoomInCommand}"
+                            Style="{StaticResource ToolbarButton}"
+                            ToolTipProperties.Text="Zoom In"/>
+                    <Button Text="−"
+                            Command="{Binding ZoomOutCommand}"
+                            Style="{StaticResource ToolbarButton}"
+                            ToolTipProperties.Text="Zoom Out"/>
+                </HorizontalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- 3D Rendering Display -->
+        <Border Grid.Row="1" 
+                BackgroundColor="#1E1E1E"
+                x:Name="RenderContainer">
+            <Grid>
+                <!-- Interactive container for gestures -->
+                <skia:SKCanvasView x:Name="RenderCanvas"
+                                   PaintSurface="OnRenderCanvasPaintSurface"
+                                   EnableTouchEvents="True"
+                                   Touch="OnCanvasTouch"/>
+
+                <!-- Placeholder when no volume loaded -->
+                <Label Text="{Binding StatusText}"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center"
+                       HorizontalTextAlignment="Center"
+                       FontSize="20"
+                       TextColor="#666666"
+                       LineHeight="1.5"
+                       IsVisible="{Binding RenderedImage, Converter={StaticResource NullToInvertedBoolConverter}}"/>
+
+                <!-- Generating mesh indicator -->
+                <Border BackgroundColor="#CC000000"
+                        StrokeShape="RoundRectangle 4"
+                        Padding="20"
+                        HorizontalOptions="Center"
+                        VerticalOptions="Center"
+                        IsVisible="{Binding IsGeneratingMesh}">
+                    <VerticalStackLayout Spacing="15">
+                        <Label Text="Generating 3D mesh..."
+                               TextColor="White"
+                               FontSize="16"
+                               HorizontalOptions="Center"/>
+                        <Label Text="This may take a moment for large volumes"
+                               TextColor="#AAAAAA"
+                               FontSize="12"
+                               HorizontalOptions="Center"/>
+                        <ActivityIndicator IsRunning="True"
+                                           Color="White"
+                                           WidthRequest="40"
+                                           HeightRequest="40"/>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Info Overlay - Top Left -->
+                <Border VerticalOptions="Start"
+                        HorizontalOptions="Start"
+                        Margin="10"
+                        BackgroundColor="#CC000000"
+                        StrokeShape="RoundRectangle 4"
+                        Padding="8"
+                        IsVisible="{Binding RenderedImage, Converter={StaticResource NullToBoolConverter}}">
+                    <VerticalStackLayout Spacing="4">
+                        <Label TextColor="#00FF00" FontSize="11" FontFamily="Consolas"
+                               Text="Real-time 3D Mesh Rendering"/>
+                        <Label TextColor="White" FontSize="11">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Triangles: "/>
+                                    <Span Text="{Binding TriangleCount, StringFormat='{0:N0}'}" FontAttributes="Bold"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <Label TextColor="White" FontSize="11">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Vertices: "/>
+                                    <Span Text="{Binding VertexCount, StringFormat='{0:N0}'}" FontAttributes="Bold"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <BoxView BackgroundColor="#444444" HeightRequest="1" Margin="0,4"/>
+                        <Label TextColor="White" FontSize="11">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Rotation: "/>
+                                    <Span Text="{Binding RotationX, StringFormat='{0:F0}°'}" FontAttributes="Bold"/>
+                                    <Span Text=" / "/>
+                                    <Span Text="{Binding RotationY, StringFormat='{0:F0}°'}" FontAttributes="Bold"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <Label TextColor="White" FontSize="11">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Zoom: "/>
+                                    <Span Text="{Binding Zoom, StringFormat='{0:F1}x'}" FontAttributes="Bold"/>
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Instructions - Bottom Center -->
+                <Border VerticalOptions="End"
+                        HorizontalOptions="Center"
+                        Margin="10"
+                        BackgroundColor="#99000000"
+                        StrokeShape="RoundRectangle 4"
+                        Padding="12,6"
+                        IsVisible="{Binding RenderedImage, Converter={StaticResource NullToBoolConverter}}">
+                    <Label TextColor="#CCCCCC" FontSize="12" HorizontalTextAlignment="Center"
+                           Text="🖱️ Drag to rotate  •  🔲 Scroll to zoom"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Bottom Controls -->
+        <Border Grid.Row="2" BackgroundColor="#2B2B2B" Padding="10">
+            <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*">
+                <Label Grid.Column="0"
+                       Text="Rotation X:"
+                       TextColor="White"
+                       VerticalOptions="Center"
+                       Margin="0,0,10,0"/>
+                <Slider Grid.Column="1"
+                        Minimum="-89"
+                        Maximum="89"
+                        Value="{Binding RotationX}"
+                        VerticalOptions="Center"
+                        Margin="0,0,10,0"/>
+                
+                <Label Grid.Column="2"
+                       Text="Rotation Y:"
+                       TextColor="White"
+                       VerticalOptions="Center"
+                       Margin="10,0,10,0"/>
+                <Slider Grid.Column="3"
+                        Minimum="-180"
+                        Maximum="180"
+                        Value="{Binding RotationY}"
+                        VerticalOptions="Center"
+                        Margin="0,0,10,0"/>
+                
+                <Label Grid.Column="4"
+                       Text="Zoom:"
+                       TextColor="White"
+                       VerticalOptions="Center"
+                       Margin="10,0,10,0"/>
+                <Slider Grid.Column="5"
+                        Minimum="0.1"
+                        Maximum="5.0"
+                        Value="{Binding Zoom}"
+                        VerticalOptions="Center"/>
+            </Grid>
+        </Border>
+
+    </Grid>
+
+</ContentView>

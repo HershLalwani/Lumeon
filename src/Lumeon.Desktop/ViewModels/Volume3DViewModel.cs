@@ -1,14 +1,11 @@
 using System;
 using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumeon.Core.Models;
 using Lumeon.Core.Services;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using Avalonia.Threading;
+using SkiaSharp;
 
 namespace Lumeon.Desktop.ViewModels;
 
@@ -44,7 +41,7 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
     private float _isoValue = 0.4f;
 
     [ObservableProperty]
-    private WriteableBitmap? _renderedImage;
+    private SKBitmap? _renderedImage;
 
     [ObservableProperty]
     private bool _isGeneratingMesh;
@@ -246,33 +243,31 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
         if (imageData == null)
             return;
 
+        // Create SkiaSharp bitmap
+        var bitmap = new SKBitmap(RenderWidth, RenderHeight, SKColorType.Bgra8888, SKAlphaType.Premul);
+        
+        unsafe
+        {
+            fixed (byte* ptr = imageData)
+            {
+                bitmap.SetPixels((IntPtr)ptr);
+            }
+        }
+
         // Update on UI thread
-        Dispatcher.UIThread.Post(() =>
+        MainThread.BeginInvokeOnMainThread(() =>
         {
             if (_disposed) return;
-
-            var bitmap = new WriteableBitmap(
-                new Avalonia.PixelSize(RenderWidth, RenderHeight),
-                new Avalonia.Vector(96, 96),
-                PixelFormat.Bgra8888,
-                AlphaFormat.Premul);
-
-            using (var buffer = bitmap.Lock())
-            {
-                unsafe
-                {
-                    var ptr = (byte*)buffer.Address;
-                    Marshal.Copy(imageData, 0, new IntPtr(ptr), imageData.Length);
-                }
-            }
-
+            
+            // Dispose old bitmap
+            RenderedImage?.Dispose();
             RenderedImage = bitmap;
         });
     }
 
-    private byte[] RenderMeshToImage()
+    private byte[]? RenderMeshToImage()
     {
-        if (_mesh == null) return Array.Empty<byte>();
+        if (_mesh == null) return null;
 
         int width = RenderWidth;
         int height = RenderHeight;
@@ -448,6 +443,8 @@ public partial class Volume3DViewModel : ViewModelBase, IDisposable
         _disposed = true;
 
         _mesh = null;
+        RenderedImage?.Dispose();
+        RenderedImage = null;
 
         if (_volumeRenderer is IDisposable disposableRenderer)
         {

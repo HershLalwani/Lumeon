@@ -13,9 +13,6 @@ public partial class MainViewModel : ViewModelBase
     private readonly ILumeonApiClient _apiClient;
 
     [ObservableProperty]
-    private ViewModelBase _currentPage;
-
-    [ObservableProperty]
     private string _backendStatus = "Checking...";
 
     [ObservableProperty]
@@ -28,7 +25,6 @@ public partial class MainViewModel : ViewModelBase
         ILumeonApiClient apiClient)
     {
         DicomViewerViewModel = dicomViewerViewModel;
-        _currentPage = dicomViewerViewModel;
         _apiClient = apiClient;
 
         // Check backend health on startup (fire and forget)

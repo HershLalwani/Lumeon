@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Lumeon.Desktop.ViewModels"
+             xmlns:dto="clr-namespace:Lumeon.Api.Client.DTOs;assembly=Lumeon.Api.Client"
+             xmlns:views="clr-namespace:Lumeon.Desktop.Views"
+             xmlns:skia="clr-namespace:SkiaSharp.Views.Maui.Controls;assembly=SkiaSharp.Views.Maui.Controls"
+             x:Class="Lumeon.Desktop.Views.DicomViewerView"
+             x:DataType="vm:DicomViewerViewModel">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- Toolbar -->
+        <Border Grid.Row="0" BackgroundColor="{StaticResource Primary}" Padding="10">
+            <HorizontalStackLayout Spacing="10">
+                <Button Text="Load DICOM"
+                        Command="{Binding LoadDicomCommand}"
+                        IsEnabled="{Binding IsLoading, Converter={StaticResource InvertedBoolConverter}}"
+                        Style="{StaticResource SecondaryButton}"/>
+
+                <Button Text="Analyze Scan"
+                        Command="{Binding AnalyzeScanCommand}"
+                        Style="{StaticResource SuccessButton}"/>
+
+                <Label Text="{Binding StatusMessage}"
+                       VerticalOptions="Center"
+                       TextColor="White"
+                       FontSize="14"
+                       Margin="20,0,0,0"/>
+            </HorizontalStackLayout>
+        </Border>
+
+        <!-- Main Content Area -->
+        <Grid Grid.Row="1" ColumnDefinitions="250,*">
+
+            <!-- Left Sidebar -->
+            <Border Grid.Column="0" 
+                    BackgroundColor="#F5F5F5" 
+                    Stroke="{StaticResource BorderLight}" 
+                    StrokeThickness="0,0,1,0">
+                <ScrollView>
+                    <VerticalStackLayout Padding="10" Spacing="15">
+
+                        <!-- Patient Information -->
+                        <Border Style="{StaticResource CardBorder}">
+                            <VerticalStackLayout Spacing="8">
+                                <Label Text="Patient Information"
+                                       Style="{StaticResource SectionHeader}"/>
+                                <BoxView HeightRequest="1" BackgroundColor="#E0E0E0"/>
+                                <Label Text="{Binding PatientInfo}"
+                                       Style="{StaticResource BodyLabel}"
+                                       LineHeight="1.5"/>
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <!-- Analysis Results -->
+                        <Border Style="{StaticResource CardBorder}"
+                                IsVisible="{Binding AnalysisResult, Converter={StaticResource NullToBoolConverter}}">
+                            <VerticalStackLayout Spacing="8">
+                                <Label Text="Analysis Results"
+                                       Style="{StaticResource SectionHeader}"/>
+                                <BoxView HeightRequest="1" BackgroundColor="#E0E0E0"/>
+
+                                <Label FontSize="12" TextColor="{StaticResource TextSecondary}">
+                                    <Label.FormattedText>
+                                        <FormattedString>
+                                            <Span Text="Findings: "/>
+                                            <Span Text="{Binding SignificantFindings.Count}" 
+                                                  FontAttributes="Bold" 
+                                                  TextColor="{StaticResource Error}"/>
+                                        </FormattedString>
+                                    </Label.FormattedText>
+                                </Label>
+
+                                <!-- Findings List -->
+                                <CollectionView ItemsSource="{Binding SignificantFindings}"
+                                                HeightRequest="300">
+                                    <CollectionView.ItemTemplate>
+                                        <DataTemplate x:DataType="dto:RadiologicFindingDto">
+                                            <Border BackgroundColor="#FFF4F4"
+                                                    StrokeShape="RoundRectangle 3"
+                                                    Padding="8"
+                                                    Margin="0,4">
+                                                <VerticalStackLayout Spacing="4">
+                                                    <Label Text="{Binding FindingName}"
+                                                           FontAttributes="Bold"
+                                                           FontSize="11"
+                                                           TextColor="{StaticResource Error}"/>
+                                                    <Label FontSize="10" TextColor="{StaticResource TextSecondary}">
+                                                        <Label.FormattedText>
+                                                            <FormattedString>
+                                                                <Span Text="Category: "/>
+                                                                <Span Text="{Binding Category}"/>
+                                                            </FormattedString>
+                                                        </Label.FormattedText>
+                                                    </Label>
+                                                    <Label FontSize="10" TextColor="{StaticResource TextSecondary}">
+                                                        <Label.FormattedText>
+                                                            <FormattedString>
+                                                                <Span Text="Confidence: "/>
+                                                                <Span Text="{Binding ConfidenceScore, StringFormat='{0:P0}'}"/>
+                                                            </FormattedString>
+                                                        </Label.FormattedText>
+                                                    </Label>
+                                                    <Label FontSize="10" 
+                                                           TextColor="{StaticResource TextSecondary}"
+                                                           IsVisible="{Binding Severity, Converter={StaticResource StringNotEmptyConverter}}">
+                                                        <Label.FormattedText>
+                                                            <FormattedString>
+                                                                <Span Text="Severity: "/>
+                                                                <Span Text="{Binding Severity}"/>
+                                                            </FormattedString>
+                                                        </Label.FormattedText>
+                                                    </Label>
+                                                </VerticalStackLayout>
+                                            </Border>
+                                        </DataTemplate>
+                                    </CollectionView.ItemTemplate>
+                                </CollectionView>
+                            </VerticalStackLayout>
+                        </Border>
+
+                    </VerticalStackLayout>
+                </ScrollView>
+            </Border>
+
+            <!-- Right Content Area - Custom Tab Control -->
+            <Grid Grid.Column="1" RowDefinitions="Auto,*">
+                
+                <!-- Tab Headers -->
+                <HorizontalStackLayout Grid.Row="0" 
+                                       BackgroundColor="#E8E8E8" 
+                                       Padding="5"
+                                       Spacing="2">
+                    <Button Text="2D Slices"
+                            x:Name="Tab2DButton"
+                            Clicked="OnTab2DClicked"
+                            BackgroundColor="#0078D4"
+                            TextColor="White"
+                            CornerRadius="4"
+                            Padding="15,8"/>
+                    <Button Text="3D Reconstruction"
+                            x:Name="Tab3DButton"
+                            Clicked="OnTab3DClicked"
+                            BackgroundColor="#CCCCCC"
+                            TextColor="#333333"
+                            CornerRadius="4"
+                            Padding="15,8"/>
+                    <Button Text="AI Report"
+                            x:Name="TabReportButton"
+                            Clicked="OnTabReportClicked"
+                            BackgroundColor="#CCCCCC"
+                            TextColor="#333333"
+                            CornerRadius="4"
+                            Padding="15,8"/>
+                </HorizontalStackLayout>
+
+                <!-- Tab Content -->
+                <Grid Grid.Row="1">
+                    
+                    <!-- 2D Slices Tab -->
+                    <Grid x:Name="Tab2DContent" 
+                          IsVisible="True"
+                          RowDefinitions="*,Auto">
+
+                        <!-- Slice Display Area -->
+                        <Border Grid.Row="0" BackgroundColor="#2B2B2B">
+                            <Grid>
+                                <!-- Placeholder when no volume loaded -->
+                                <Label Text="Load DICOM files to view slices"
+                                       HorizontalOptions="Center"
+                                       VerticalOptions="Center"
+                                       FontSize="24"
+                                       TextColor="#666666"
+                                       IsVisible="{Binding CurrentSliceImage, Converter={StaticResource NullToInvertedBoolConverter}}"/>
+
+                                <!-- Slice Image (SkiaSharp Canvas) -->
+                                <skia:SKCanvasView x:Name="SliceCanvas"
+                                                   PaintSurface="OnSliceCanvasPaintSurface"
+                                                   IsVisible="{Binding CurrentSliceImage, Converter={StaticResource NullToBoolConverter}}"/>
+
+                                <!-- Slice Info Overlay -->
+                                <Border VerticalOptions="Start"
+                                        HorizontalOptions="Start"
+                                        Margin="10"
+                                        BackgroundColor="#CC000000"
+                                        StrokeShape="RoundRectangle 4"
+                                        Padding="8"
+                                        IsVisible="{Binding CurrentSliceImage, Converter={StaticResource NullToBoolConverter}}">
+                                    <VerticalStackLayout Spacing="4">
+                                        <Label TextColor="White" FontSize="11">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="Slice: "/>
+                                                    <Span Text="{Binding CurrentSliceIndex}" FontAttributes="Bold"/>
+                                                    <Span Text=" / "/>
+                                                    <Span Text="{Binding MaxSliceIndex}"/>
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+                                        <Label TextColor="White" FontSize="11">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="Size: "/>
+                                                    <Span Text="{Binding CurrentVolume.Width}"/>
+                                                    <Span Text=" x "/>
+                                                    <Span Text="{Binding CurrentVolume.Height}"/>
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+                                        <Label TextColor="White" FontSize="11">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="Window: "/>
+                                                    <Span Text="{Binding CurrentVolume.WindowCenter}"/>
+                                                    <Span Text=" / "/>
+                                                    <Span Text="{Binding CurrentVolume.WindowWidth}"/>
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+                                    </VerticalStackLayout>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Slice Navigation Controls -->
+                        <Border Grid.Row="1" BackgroundColor="#3C3C3C" Padding="10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" 
+                                  IsEnabled="{Binding CurrentSliceImage, Converter={StaticResource NullToBoolConverter}}">
+                                <Button Grid.Column="0"
+                                        Text="◀ Previous"
+                                        Command="{Binding PreviousSliceCommand}"
+                                        Style="{StaticResource ToolbarButton}"
+                                        Margin="0,0,10,0"/>
+
+                                <Slider Grid.Column="1"
+                                        Minimum="0"
+                                        Maximum="{Binding MaxSliceIndex}"
+                                        Value="{Binding CurrentSliceIndex}"
+                                        VerticalOptions="Center"/>
+
+                                <Button Grid.Column="2"
+                                        Text="Next ▶"
+                                        Command="{Binding NextSliceCommand}"
+                                        Style="{StaticResource ToolbarButton}"
+                                        Margin="10,0,0,0"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- 3D Reconstruction Tab -->
+                    <Border x:Name="Tab3DContent" 
+                            IsVisible="False">
+                        <!-- Volume3DView will be added programmatically -->
+                    </Border>
+
+                    <!-- AI Report Tab -->
+                    <ScrollView x:Name="TabReportContent" 
+                                IsVisible="False"
+                                Padding="20">
+                        <VerticalStackLayout Spacing="15">
+
+                            <!-- Disclaimer -->
+                            <Border BackgroundColor="#FFF8E1"
+                                    Stroke="#FFB300"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 4"
+                                    Padding="15">
+                                <VerticalStackLayout Spacing="5">
+                                    <Label Text="⚠ Medical Disclaimer"
+                                           FontAttributes="Bold"
+                                           FontSize="13"
+                                           TextColor="#F57C00"/>
+                                    <Label TextColor="#6D4C00"
+                                           FontSize="11"
+                                           Text="This analysis is generated by AI and is for research/educational purposes only. All findings should be validated by a qualified radiologist before any clinical decisions are made."/>
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <!-- Report Content -->
+                            <Border BackgroundColor="White"
+                                    Stroke="#DDDDDD"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 4"
+                                    Padding="20"
+                                    IsVisible="{Binding Report, Converter={StaticResource StringNotEmptyConverter}}">
+                                <VerticalStackLayout Spacing="10">
+                                    <Label Text="Pillar-0 Analysis Report"
+                                           FontAttributes="Bold"
+                                           FontSize="16"
+                                           TextColor="{StaticResource TextPrimary}"/>
+                                    <BoxView HeightRequest="1" BackgroundColor="#E0E0E0"/>
+                                    <Label Text="{Binding Report}"
+                                           FontSize="13"
+                                           FontFamily="Consolas"
+                                           TextColor="#444444"
+                                           LineHeight="1.5"/>
+                                </VerticalStackLayout>
+                            </Border>
+
+                            <!-- Empty state -->
+                            <Border IsVisible="{Binding Report, Converter={StaticResource StringEmptyConverter}}"
+                                    Padding="40">
+                                <VerticalStackLayout HorizontalOptions="Center" Spacing="10">
+                                    <Label Text="No analysis results yet"
+                                           FontSize="16"
+                                           TextColor="{StaticResource TextMuted}"
+                                           HorizontalOptions="Center"/>
+                                    <Label Text="Load a DICOM scan and click 'Analyze Scan' to generate a report"
+                                           FontSize="12"
+                                           TextColor="#CCCCCC"
+                                           HorizontalOptions="Center"/>
+                                </VerticalStackLayout>
+                            </Border>
+
+                        </VerticalStackLayout>
+                    </ScrollView>
+
+                </Grid>
+            </Grid>
+
+        </Grid>
+
+        <!-- Status Bar -->
+        <Border Grid.Row="2" 
+                BackgroundColor="{StaticResource BackgroundLight}" 
+                Stroke="{StaticResource BorderLight}" 
+                StrokeThickness="0,1,0,0" 
+                Padding="10,5">
+            <Grid ColumnDefinitions="*,Auto">
+
+                <!-- Progress -->
+                <HorizontalStackLayout Grid.Column="0" 
+                                       Spacing="10"
+                                       IsVisible="{Binding IsBusy}"
+                                       VerticalOptions="Center">
+                    <ProgressBar Progress="{Binding ProgressValue, Converter={StaticResource ProgressConverter}}"
+                                 WidthRequest="200"
+                                 HeightRequest="16"/>
+                    <Label Text="{Binding ProgressMessage}"
+                           FontSize="11"
+                           TextColor="{StaticResource TextSecondary}"/>
+                </HorizontalStackLayout>
+
+                <!-- Status indicators -->
+                <HorizontalStackLayout Grid.Column="1" Spacing="15">
+                    <HorizontalStackLayout Spacing="5">
+                        <Ellipse WidthRequest="8" 
+                                 HeightRequest="8" 
+                                 Fill="{StaticResource Success}" 
+                                 IsVisible="{Binding CurrentVolume, Converter={StaticResource NullToBoolConverter}}"/>
+                        <Ellipse WidthRequest="8" 
+                                 HeightRequest="8" 
+                                 Fill="{StaticResource TextMuted}" 
+                                 IsVisible="{Binding CurrentVolume, Converter={StaticResource NullToInvertedBoolConverter}}"/>
+                        <Label Text="DICOM Loaded" FontSize="10" TextColor="{StaticResource TextSecondary}"/>
+                    </HorizontalStackLayout>
+                </HorizontalStackLayout>
+
+            </Grid>
+        </Border>
+
+    </Grid>
+
+</ContentView>
